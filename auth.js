@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
@@ -7,8 +8,9 @@ const jwt = require('jsonwebtoken');
  *
  * Variables de entorno requeridas:
  *   ADMIN_USERNAME       Usuario para iniciar sesión.
- *   ADMIN_PASSWORD_HASH  Hash bcrypt de la contraseña (generarlo con `npm run hash-password`).
- *   JWT_SECRET           Cadena larga y aleatoria para firmar los tokens.
+ *   ADMIN_PASSWORD       Contraseña (se carga en las variables de entorno de Render, nunca en el código).
+ *                        Alternativa: ADMIN_PASSWORD_HASH con un hash bcrypt (`npm run hash-password`).
+ *   JWT_SECRET           Cadena larga y aleatoria para firmar los tokens (en Render: botón "Generate").
  * Opcional:
  *   SESSION_DAYS         Días que dura la sesión abierta (por defecto 30).
  */
@@ -21,13 +23,25 @@ const LOCKOUT_MS = 15 * 60 * 1000;
 const failedAttempts = new Map(); // ip -> { count, lockedUntil }
 
 function getConfig() {
-  const { ADMIN_USERNAME, ADMIN_PASSWORD_HASH, JWT_SECRET } = process.env;
-  if (!ADMIN_USERNAME || !ADMIN_PASSWORD_HASH || !JWT_SECRET) return null;
-  return { ADMIN_USERNAME, ADMIN_PASSWORD_HASH, JWT_SECRET };
+  const { ADMIN_USERNAME, ADMIN_PASSWORD, ADMIN_PASSWORD_HASH, JWT_SECRET } = process.env;
+  if (!ADMIN_USERNAME || !JWT_SECRET || (!ADMIN_PASSWORD && !ADMIN_PASSWORD_HASH)) return null;
+  return { ADMIN_USERNAME, ADMIN_PASSWORD, ADMIN_PASSWORD_HASH, JWT_SECRET };
+}
+
+// Compara la contraseña ingresada contra el hash (si existe) o contra la contraseña en texto.
+async function passwordMatches(input, config) {
+  if (config.ADMIN_PASSWORD_HASH) {
+    return bcrypt.compare(input, config.ADMIN_PASSWORD_HASH);
+  }
+  // Comparación en tiempo constante, para no filtrar información por el tiempo de respuesta.
+  const a = crypto.createHash('sha256').update(input).digest();
+  const b = crypto.createHash('sha256').update(config.ADMIN_PASSWORD).digest();
+  return crypto.timingSafeEqual(a, b);
 }
 
 function assertConfigured() {
-  const missing = ['ADMIN_USERNAME', 'ADMIN_PASSWORD_HASH', 'JWT_SECRET'].filter((k) => !process.env[k]);
+  const missing = ['ADMIN_USERNAME', 'JWT_SECRET'].filter((k) => !process.env[k]);
+  if (!process.env.ADMIN_PASSWORD && !process.env.ADMIN_PASSWORD_HASH) missing.push('ADMIN_PASSWORD');
   if (missing.length) {
     console.error(`[auth] Faltan variables de entorno: ${missing.join(', ')}. El login no va a funcionar.`);
   }
@@ -68,7 +82,7 @@ router.post('/login', async (req, res) => {
 
   const userOk = String(username).trim().toLowerCase() === config.ADMIN_USERNAME.trim().toLowerCase();
   // Se compara siempre el hash, aunque el usuario no coincida, para no revelar cuál de los dos falló.
-  const passOk = await bcrypt.compare(String(password), config.ADMIN_PASSWORD_HASH);
+  const passOk = await passwordMatches(String(password), config);
 
   if (!userOk || !passOk) {
     registerFailure(ip);
