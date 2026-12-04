@@ -193,7 +193,7 @@ router.delete('/consultations/:id', async (req, res) => {
 // Get history of consultations for a patient
 router.get('/patients/:id/consultations', async (req, res) => {
   try {
-    const { rows } = await db.query('SELECT * FROM consultations WHERE patient_id = $1 AND deleted_at IS NULL ORDER BY date DESC', [req.params.id]);
+    const { rows } = await db.query('SELECT * FROM consultations WHERE patient_id = $1 AND deleted_at IS NULL ORDER BY date DESC, id DESC', [req.params.id]);
     res.json(rows);
   } catch (err) {
     res.status(500).json({ error: err.message });

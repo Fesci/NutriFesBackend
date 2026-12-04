@@ -1,4 +1,9 @@
-const { Pool } = require('pg');
+const { Pool, types } = require('pg');
+
+// Las columnas TIMESTAMP (sin zona horaria) guardan la hora "de reloj" tal como se cargó (ej. turno a las 10:00).
+// Por defecto pg las interpreta en la zona horaria del servidor (Render usa UTC), lo que corría los turnos 3 horas.
+// Se devuelven siempre como "AAAA-MM-DDTHH:MM:SSZ" con la hora original, y el frontend las muestra en UTC.
+types.setTypeParser(1114, (value) => `${value.replace(' ', 'T')}Z`);
 require('dotenv').config();
 
 // We use the DATABASE_URL environment variable if provided
