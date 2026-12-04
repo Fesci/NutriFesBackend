@@ -2,6 +2,7 @@ const express = require('express');
 const db = require('./database');
 
 const router = express.Router();
+const { requireSuperAdmin } = require('./auth');
 
 /**
  * PATIENTS ENDPOINTS
@@ -44,7 +45,7 @@ router.post('/patients', async (req, res) => {
 });
 
 // List deleted patients (papelera)
-router.get('/patients/deleted', async (req, res) => {
+router.get('/patients/deleted', requireSuperAdmin, async (req, res) => {
   try {
     const { rows } = await db.query(
       'SELECT * FROM patients WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC'
@@ -124,7 +125,7 @@ router.delete('/patients/:id', async (req, res) => {
 });
 
 // Restore a deleted patient
-router.post('/patients/:id/restore', async (req, res) => {
+router.post('/patients/:id/restore', requireSuperAdmin, async (req, res) => {
   try {
     const result = await db.query(
       'UPDATE patients SET deleted_at = NULL WHERE id = $1 AND deleted_at IS NOT NULL RETURNING id',
