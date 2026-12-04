@@ -13,6 +13,10 @@ const jwt = require('jsonwebtoken');
  *   JWT_SECRET           Cadena larga y aleatoria para firmar los tokens (en Render: botón "Generate").
  * Opcional:
  *   SESSION_DAYS         Días que dura la sesión abierta (por defecto 30).
+ *   SUPERADMIN_USERNAME  Usuario de súper administrador (el desarrollador). Ve la papelera y puede restaurar.
+ *   SUPERADMIN_PASSWORD  Su contraseña (o SUPERADMIN_PASSWORD_HASH con un hash bcrypt).
+ *
+ * Roles: "user" (la licenciada) y "superadmin".
  */
 
 const SESSION_DAYS = parseInt(process.env.SESSION_DAYS, 10) || 30;
@@ -28,14 +32,31 @@ function getConfig() {
   return { ADMIN_USERNAME, ADMIN_PASSWORD, ADMIN_PASSWORD_HASH, JWT_SECRET };
 }
 
+// Cuentas habilitadas para iniciar sesión, según las variables de entorno.
+function getAccounts(config) {
+  const accounts = [
+    { username: config.ADMIN_USERNAME, password: config.ADMIN_PASSWORD, hash: config.ADMIN_PASSWORD_HASH, role: 'user' },
+  ];
+  const { SUPERADMIN_USERNAME, SUPERADMIN_PASSWORD, SUPERADMIN_PASSWORD_HASH } = process.env;
+  if (SUPERADMIN_USERNAME && (SUPERADMIN_PASSWORD || SUPERADMIN_PASSWORD_HASH)) {
+    accounts.push({
+      username: SUPERADMIN_USERNAME,
+      password: SUPERADMIN_PASSWORD,
+      hash: SUPERADMIN_PASSWORD_HASH,
+      role: 'superadmin',
+    });
+  }
+  return accounts;
+}
+
 // Compara la contraseña ingresada contra el hash (si existe) o contra la contraseña en texto.
-async function passwordMatches(input, config) {
-  if (config.ADMIN_PASSWORD_HASH) {
-    return bcrypt.compare(input, config.ADMIN_PASSWORD_HASH);
+async function passwordMatches(input, account) {
+  if (account.hash) {
+    return bcrypt.compare(input, account.hash);
   }
   // Comparación en tiempo constante, para no filtrar información por el tiempo de respuesta.
   const a = crypto.createHash('sha256').update(input).digest();
-  const b = crypto.createHash('sha256').update(config.ADMIN_PASSWORD).digest();
+  const b = crypto.createHash('sha256').update(account.password).digest();
   return crypto.timingSafeEqual(a, b);
 }
 
@@ -80,20 +101,22 @@ router.post('/login', async (req, res) => {
     return res.status(400).json({ error: 'Ingresá usuario y contraseña.' });
   }
 
-  const userOk = String(username).trim().toLowerCase() === config.ADMIN_USERNAME.trim().toLowerCase();
-  // Se compara siempre el hash, aunque el usuario no coincida, para no revelar cuál de los dos falló.
-  const passOk = await passwordMatches(String(password), config);
+  const wanted = String(username).trim().toLowerCase();
+  const accounts = getAccounts(config);
+  // Si el usuario no existe se compara igual contra la primera cuenta, para no revelar cuál de los dos falló.
+  const account = accounts.find((a) => a.username.trim().toLowerCase() === wanted);
+  const passOk = await passwordMatches(String(password), account || accounts[0]);
 
-  if (!userOk || !passOk) {
+  if (!account || !passOk) {
     registerFailure(ip);
     return res.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
   }
 
   failedAttempts.delete(ip);
-  const token = jwt.sign({ sub: config.ADMIN_USERNAME }, config.JWT_SECRET, {
+  const token = jwt.sign({ sub: account.username, role: account.role }, config.JWT_SECRET, {
     expiresIn: `${SESSION_DAYS}d`,
   });
-  res.json({ token, username: config.ADMIN_USERNAME, expiresInDays: SESSION_DAYS });
+  res.json({ token, username: account.username, role: account.role, expiresInDays: SESSION_DAYS });
 });
 
 // Middleware: exige un token válido en el header Authorization: Bearer <token>
@@ -117,8 +140,16 @@ function requireAuth(req, res, next) {
   }
 }
 
+// Middleware: solo el súper administrador. Usar después de requireAuth.
+function requireSuperAdmin(req, res, next) {
+  if (!req.user || req.user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Solo el administrador del sistema puede hacer esto.' });
+  }
+  next();
+}
+
 router.get('/me', requireAuth, (req, res) => {
-  res.json({ username: req.user.sub });
+  res.json({ username: req.user.sub, role: req.user.role || 'user' });
 });
 
-module.exports = { authRouter: router, requireAuth, assertConfigured };
+module.exports = { authRouter: router, requireAuth, requireSuperAdmin, assertConfigured };
