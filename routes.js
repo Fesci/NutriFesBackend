@@ -10,7 +10,7 @@ const router = express.Router();
 // List all patients
 router.get('/patients', async (req, res) => {
   try {
-    const { rows } = await db.query('SELECT * FROM patients WHERE deleted_at IS NULL ORDER BY created_at DESC');
+    const { rows } = await db.query('SELECT * FROM patients WHERE deleted_at IS NULL ORDER BY updated_at DESC NULLS LAST, created_at DESC');
     res.json(rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
