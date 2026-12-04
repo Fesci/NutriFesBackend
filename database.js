@@ -58,6 +58,10 @@ const initDB = async () => {
       }
     }
 
+    // Borrado lógico: los registros eliminados se marcan con fecha y se pueden restaurar
+    await pool.query('ALTER TABLE patients ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP');
+    await pool.query('ALTER TABLE consultations ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP');
+
     console.log('PostgreSQL Database initialized successfully');
   } catch (err) {
     console.error('Error initializing PostgreSQL database:', err);
