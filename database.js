@@ -15,6 +15,12 @@ const pool = new Pool({
   ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false
 });
 
+// Si la base corta una conexión inactiva (Supabase lo hace al reiniciar o pausar el proyecto),
+// sin este manejador el proceso entero se cae. Así solo se registra y el pool abre otra conexión.
+pool.on('error', (err) => {
+  console.error('Se perdió una conexión con la base:', err.message);
+});
+
 // Create tables
 const initDB = async () => {
   try {

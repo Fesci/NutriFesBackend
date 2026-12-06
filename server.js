@@ -2,6 +2,7 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const apiRoutes = require('./routes');
+const db = require('./database');
 const { authRouter, requireAuth, assertConfigured } = require('./auth');
 
 const app = express();
@@ -30,6 +31,20 @@ app.use(
   })
 );
 app.use(express.json());
+
+// Ping para mantenerlo despierto (ver .github/workflows/keep-alive.yml).
+// Es público y no devuelve datos. Hace una consulta mínima a la base para que
+// Render no apague el servicio y Supabase registre actividad y no pause el proyecto.
+app.get('/api/health', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    await db.query('SELECT 1 FROM patients LIMIT 1');
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Health check: la base no respondió', err.message);
+    res.status(503).json({ ok: false });
+  }
+});
 
 // Rutas públicas
 app.use('/api', authRouter);
