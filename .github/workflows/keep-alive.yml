@@ -1,17 +1,19 @@
-# Mantiene despierto el backend en Render (se apaga a los 15 min sin uso)
-# y con actividad la base de Supabase (pausa el proyecto tras 7 días sin uso).
+# Ping diario al backend para que Supabase registre actividad en la base
+# (el plan gratis pausa el proyecto tras 7 días sin uso).
 #
-# Horario: cada 10 minutos de 7:00 a 21:00 hora de Argentina (UTC-3), todos los días.
-# Fuera de ese horario se deja dormir para no gastar las 750 horas gratis de Render.
-# Ojo: GitHub puede demorar o saltear ejecuciones programadas; por eso el frontend
-# además despierta al backend apenas se abre la pantalla de login.
+# A propósito NO mantiene despierto a Render todo el día: la licenciada lo usa pocos días
+# por semana y no hace falta gastar las horas gratis. Cuando ella abre el login, el frontend
+# despierta al backend mientras escribe la contraseña.
+#
+# Horario: todos los días a las 8:17 de Argentina (11:17 UTC). Si un día GitHub saltea la
+# ejecución no pasa nada: el margen es de 7 días.
 # GitHub desactiva los cron de repos públicos tras 60 días sin commits:
-# si pasa, se reactiva desde la pestaña Actions.
+# si pasa, se reactiva desde la pestaña Actions (aparece un aviso amarillo).
 name: Mantener activo
 
 on:
   schedule:
-    - cron: '*/10 10-23 * * *'
+    - cron: '17 11 * * *'
   workflow_dispatch:
 
 jobs:
