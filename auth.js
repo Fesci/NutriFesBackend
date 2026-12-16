@@ -22,8 +22,12 @@ const jwt = require('jsonwebtoken');
 const SESSION_DAYS = parseInt(process.env.SESSION_DAYS, 10) || 30;
 
 // Límite simple de intentos fallidos por IP, para frenar ataques de fuerza bruta.
-const MAX_FAILED_ATTEMPTS = 5;
-const LOCKOUT_MS = 15 * 60 * 1000;
+// Bloqueo corto: alcanza contra ataques y no deja a la licenciada sin acceso en plena consulta.
+const MAX_FAILED_ATTEMPTS = 10;
+const LOCKOUT_MINUTES = 2;
+const LOCKOUT_MS = LOCKOUT_MINUTES * 60 * 1000;
+const WARN_WHEN_REMAINING = 3; // desde cuántos intentos restantes se avisa
+const LOCKED_MESSAGE = `Demasiados intentos fallidos. Esperá ${LOCKOUT_MINUTES} minutos y volvé a probar.`;
 const failedAttempts = new Map(); // ip -> { count, lockedUntil }
 
 function getConfig() {
@@ -73,14 +77,17 @@ function isLocked(ip) {
   return entry && entry.lockedUntil && entry.lockedUntil > Date.now();
 }
 
+// Registra un intento fallido y devuelve cuántos quedan antes del bloqueo (0 = quedó bloqueado).
 function registerFailure(ip) {
   const entry = failedAttempts.get(ip) || { count: 0, lockedUntil: 0 };
   entry.count += 1;
+  const remaining = MAX_FAILED_ATTEMPTS - entry.count;
   if (entry.count >= MAX_FAILED_ATTEMPTS) {
     entry.lockedUntil = Date.now() + LOCKOUT_MS;
     entry.count = 0;
   }
   failedAttempts.set(ip, entry);
+  return Math.max(remaining, 0);
 }
 
 const router = express.Router();
@@ -93,7 +100,7 @@ router.post('/login', async (req, res) => {
 
   const ip = req.ip;
   if (isLocked(ip)) {
-    return res.status(429).json({ error: 'Demasiados intentos fallidos. Esperá 15 minutos y volvé a probar.' });
+    return res.status(429).json({ error: LOCKED_MESSAGE });
   }
 
   const { username, password } = req.body || {};
@@ -108,8 +115,15 @@ router.post('/login', async (req, res) => {
   const passOk = await passwordMatches(String(password), account || accounts[0]);
 
   if (!account || !passOk) {
-    registerFailure(ip);
-    return res.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
+    const remaining = registerFailure(ip);
+    if (remaining === 0) {
+      return res.status(429).json({ error: LOCKED_MESSAGE });
+    }
+    let error = 'Usuario o contraseña incorrectos.';
+    if (remaining <= WARN_WHEN_REMAINING) {
+      error += remaining === 1 ? ' Te queda 1 intento.' : ` Te quedan ${remaining} intentos.`;
+    }
+    return res.status(401).json({ error });
   }
 
   failedAttempts.delete(ip);
